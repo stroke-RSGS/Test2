@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Sling Orbit 3D</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;user-select:none;}
+  html,body{width:100%;height:100%;overflow:hidden;background:#020617;font-family:system-ui,-apple-system,sans-serif;color:#fff;}
+  canvas{display:block;width:100%;height:100%;touch-action:none;}
+  .hud{position:fixed;top:0;left:0;right:0;z-index:20;padding:12px 14px;display:flex;justify-content:space-between;align-items:center;pointer-events:none;}
+  .grp{display:flex;gap:8px;align-items:center;pointer-events:auto;}
+  .pill{padding:7px 12px;border-radius:12px;background:rgba(15,23,42,0.65);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,0.16);color:#fff;text-decoration:none;font-weight:800;font-size:13px;cursor:pointer;}
+  .sc{font-size:20px;font-weight:900;color:#38bdf8;padding:4px 12px;background:rgba(2,6,23,0.55);border-radius:12px;border:1px solid rgba(56,189,248,0.3);}
+  #overlay{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(circle,rgba(15,23,42,0.45),rgba(2,6,23,0.85));backdrop-filter:blur(4px);gap:14px;}
+  #overlay h1{font-size:38px;font-weight:900;letter-spacing:2px;background:linear-gradient(90deg,#38bdf8,#a855f7,#fde047);-webkit-background-clip:text;-webkit-text-fill-color:transparent;}
+  .icon-hint{font-size:13px;color:#cbd5e1;letter-spacing:1.2px;font-weight:700;opacity:.9;}
+  .play{padding:14px 44px;border:none;border-radius:99px;background:linear-gradient(90deg,#0284c7,#7c3aed);color:#fff;font-size:18px;font-weight:900;cursor:pointer;box-shadow:0 0 32px rgba(56,189,248,0.5);}
+</style>
+</head>
+<body>
+<div class="hud">
+  <div class="grp">
+    <a class="pill" href="../index.html">←</a>
+    <div class="sc">★ <span id="ui-score">0</span></div>
+    <div class="pill" style="color:#fde047;">🏆 <span id="ui-best">0</span></div>
+  </div>
+  <div class="grp">
+    <button class="pill" id="btn-sound">🔊</button>
+  </div>
+</div>
+
+<div id="overlay">
+  <h1>SLING ORBIT</h1>
+  <div class="icon-hint">🎯 DRAG → RELEASE → 🪐</div>
+  <button class="play" id="btn-play">▶</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>if(!window.THREE){document.write('<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/three.min.js"><\/script>');}</script>
+<script src="../shared/mbg-sdk.js"></script>
+<script src="../shared/three-fx.js"></script>
+<script>
+(function(){
+  if (!MBGFX.checkThree()) return;
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  document.body.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.2, 500);
+  camera.position.set(0, 22, 16);
+
+  MBGFX.createSkyDome(scene, {
+    top: 0x020617, mid: 0x1e1b4b, horizon: 0x311b92, ground: 0x020617,
+    sunDir: new THREE.Vector3(0.6, 0.5, -0.6), sunColor: 0xc4b5fd, sunPower: 220, cloudiness: 0
+  });
+  scene.environment = MBGFX.createEnvMap(renderer, { top: 0x818cf8, horizon: 0x38bdf8, ground: 0x0f172a });
+  MBGFX.setupLighting(scene, 'space');
+  const fx = MBGFX.createFXManager(scene, camera);
+
+  // Starfield 3D
+  const starGeo = new THREE.BufferGeometry();
+  const sPos = new Float32Array(1200 * 3);
+  for (let i = 0; i < 1200; i++) {
+    sPos[i*3] = (Math.random() - 0.5) * 260;
+    sPos[i*3+1] = (Math.random() - 0.5) * 140 - 20;
+    sPos[i*3+2] = (Math.random() - 0.5) * 260;
+  }
+  starGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3));
+  scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xe0f2fe, size: 0.45, transparent: true, opacity: 0.85 })));
+
+  // Probe ship 3D
+  const ship = new THREE.Group();
+  const hull = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.35, 8), new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.88, roughness: 0.2 }));
+  hull.rotation.x = Math.PI / 2; ship.add(hull);
+  const core = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 10), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+  core.position.z = -0.55; ship.add(core);
+  const glowTex = MBGFX.textures.radialGlow('rgba(56,189,248,0.9)', 'rgba(124,58,237,0.15)');
+  const shipGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
+  shipGlow.scale.set(2.4, 2.4, 1); ship.add(shipGlow);
+  scene.add(ship);
+
+  // Dotted trajectory line
+  const predCount = 26;
+  const predDots = [];
+  for (let i = 0; i < predCount; i++) {
+    const d = new THREE.Mesh(new THREE.SphereGeometry(0.16 * (1 - i / predCount * 0.55), 8, 8), new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.9 - i / predCount * 0.7 }));
+    d.visible = false; scene.add(d); predDots.push(d);
+  }
+
+  // Planets & Stars
+  const styles = ['earth', 'ice', 'gas', 'lava'];
+  const planetTex = styles.map(s => MBGFX.textures.planet(s));
+  let planets = [];
+  let stars = [];
+  let currentPlanet = null;
+  let score = 0, playing = false, mode = 'orbit'; // orbit | flight
+  let orbitAngle = 0, orbitDir = 1;
+  let shipVel = new THREE.Vector3();
+  let camFocus = new THREE.Vector3();
+  let dragStart = null, dragVec = new THREE.Vector2();
+
+  document.getElementById('ui-best').textContent = String(MBG.getBest('sling-orbit'));
+
+  function makePlanet(x, z, r, styleIdx, isTarget) {
+    const g = new THREE.Group();
+    const mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(r, 28, 22),
+      new THREE.MeshStandardMaterial({ map: planetTex[styleIdx % 4], roughness: 0.55, metalness: 0.1 })
+    );
+    g.add(mesh);
+    // Fresnel-like atmosphere halo
+    const haloColors = [0x38bdf8, 0xbae6fd, 0xfbbf24, 0xf97316];
+    const halo = new THREE.Mesh(
+      new THREE.SphereGeometry(r * 1.18, 20, 16),
+      new THREE.MeshBasicMaterial({ color: haloColors[styleIdx % 4], transparent: true, opacity: 0.18, side: THREE.BackSide, blending: THREE.AdditiveBlending })
+    );
+    g.add(halo);
+    // Ring for gas giant
+    if (styleIdx % 4 === 2) {
+      const ring = new THREE.Mesh(new THREE.RingGeometry(r * 1.35, r * 2.05, 42), new THREE.MeshBasicMaterial({ color: 0xfde68a, side: THREE.DoubleSide, transparent: true, opacity: 0.48 }));
+      ring.rotation.x = Math.PI / 2 - 0.35; ring.rotation.y = 0.25; g.add(ring);
+    }
+    // Orbit capture ring
+    const orbR = r + 2.3;
+    const orbRing = new THREE.Mesh(
+      new THREE.TorusGeometry(orbR, isTarget ? 0.1 : 0.055, 8, 48),
+      new THREE.MeshBasicMaterial({ color: isTarget ? 0x4ade80 : 0x38bdf8, transparent: true, opacity: isTarget ? 0.78 : 0.35 })
+    );
+    orbRing.rotation.x = Math.PI / 2; g.add(orbRing);
+    g.position.set(x, 0, z);
+    scene.add(g);
+    return { g, mesh, orbRing, r, orbR, mass: r * 26, captured: false };
+  }
+
+  function makeStar(x, z) {
+    const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xf59e0b, emissiveIntensity: 0.7, metalness: 0.8, roughness: 0.2 }));
+    m.position.set(x, 0, z); scene.add(m);
+    return { mesh: m, taken: false };
+  }
+
+  function resetGame() {
+    planets.forEach(p => scene.remove(p.g)); planets = [];
+    stars.forEach(s => scene.remove(s.mesh)); stars = [];
+    score = 0; document.getElementById('ui-score').textContent = '0';
+    const p0 = makePlanet(0, 0, 1.8, 0, false); p0.captured = true; planets.push(p0);
+    currentPlanet = p0;
+    spawnAhead(p0);
+    spawnAhead(planets[planets.length - 1]);
+    mode = 'orbit'; orbitAngle = 0; orbitDir = 1;
+    camFocus.copy(p0.g.position);
+    playing = true;
+    document.getElementById('overlay').style.display = 'none';
+    MBG.sfx.unlock(); MBG.recordPlay('sling-orbit');
+  }
+
+  function spawnAhead(fromP) {
+    const ang = -Math.PI / 2 + (Math.random() - 0.5) * 1.15;
+    const dist = 12 + Math.random() * 4.5;
+    const nx = fromP.g.position.x + Math.cos(ang) * dist;
+    const nz = fromP.g.position.z + Math.sin(ang) * dist;
+    const r = 1.5 + Math.random() * 0.9;
+    const p = makePlanet(nx, nz, r, Math.floor(Math.random() * 4), true);
+    planets.push(p);
+    // Floating star midway
+    stars.push(makeStar((fromP.g.position.x + nx) * 0.5 + (Math.random() - 0.5) * 2.5, (fromP.g.position.z + nz) * 0.5));
+  }
+
+  function failGame() {
+    playing = false; MBG.sfx.crash(); fx.shake(0.8);
+    fx.burst(ship.position, 0xf97316, 20, { speed: 7 });
+    const res = MBG.submitScore('sling-orbit', score);
+    MBG.addCoins(score * 15);
+    document.getElementById('ui-best').textContent = String(res.best);
+    document.getElementById('overlay').style.display = 'flex';
+    document.getElementById('btn-play').textContent = '↻';
+  }
+
+  // Drag slingshot input
+  function getAimVel() {
+    const maxLen = 140;
+    const vx = -dragVec.x, vz = -dragVec.y;
+    const len = Math.min(maxLen, Math.hypot(vx, vz));
+    if (len < 12) return null;
+    const spd = 8 + (len / maxLen) * 18;
+    return new THREE.Vector3((vx / Math.hypot(vx, vz)) * spd, 0, (vz / Math.hypot(vx, vz)) * spd);
+  }
+
+  renderer.domElement.addEventListener('pointerdown', (e) => {
+    if (!playing || mode !== 'orbit') return;
+    dragStart = new THREE.Vector2(e.clientX, e.clientY);
+    dragVec.set(0, 0);
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!dragStart) return;
+    dragVec.set(e.clientX - dragStart.x, e.clientY - dragStart.y);
+  });
+  window.addEventListener('pointerup', () => {
+    if (!dragStart) return;
+    const v = getAimVel();
+    dragStart = null;
+    predDots.forEach(d => d.visible = false);
+    if (v && playing && mode === 'orbit') {
+      shipVel.copy(v); mode = 'flight'; MBG.sfx.whoosh();
+      fx.burst(ship.position, 0x38bdf8, 8, { speed: 4 });
+    }
+  });
+
+  document.getElementById('btn-play').onclick = resetGame;
+  document.getElementById('btn-sound').onclick = function() { this.textContent = MBG.toggleSound() ? '🔊' : '🔇'; };
+  document.getElementById('btn-sound').textContent = MBG.isSoundOn() ? '🔊' : '🔇';
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  const clock = new THREE.Clock();
+  let tAcc = 0;
+
+  function stepGravity(pos, vel, dt, skipPlanet) {
+    for (const p of planets) {
+      if (p === skipPlanet) continue;
+      const dx = p.g.position.x - pos.x, dz = p.g.position.z - pos.z;
+      const d2 = Math.max(4.5, dx * dx + dz * dz);
+      const d = Math.sqrt(d2);
+      if (d > 22) continue;
+      const f = p.mass / d2;
+      vel.x += (dx / d) * f * dt;
+      vel.z += (dz / d) * f * dt;
+    }
+    pos.x += vel.x * dt; pos.z += vel.z * dt;
+  }
+
+  function animate() {
+    requestAnimationFrame(animate);
+    const dt = Math.min(0.05, clock.getDelta());
+    tAcc += dt;
+
+    planets.forEach(p => { p.mesh.rotation.y += dt * 0.28; });
+    stars.forEach(s => { if (!s.taken) { s.mesh.rotation.y += dt * 2.2; s.mesh.position.y = Math.sin(tAcc * 3) * 0.25; } });
+
+    if (playing) {
+      if (mode === 'orbit' && currentPlanet) {
+        orbitAngle += dt * 1.45 * orbitDir;
+        ship.position.set(
+          currentPlanet.g.position.x + Math.cos(orbitAngle) * currentPlanet.orbR,
+          0,
+          currentPlanet.g.position.z + Math.sin(orbitAngle) * currentPlanet.orbR
+        );
+        const tx = -Math.sin(orbitAngle) * orbitDir, tz = Math.cos(orbitAngle) * orbitDir;
+        ship.lookAt(ship.position.x + tx, 0, ship.position.z + tz);
+        // Trajectory preview dots!
+        const aimV = dragStart ? getAimVel() : null;
+        if (aimV) {
+          const sp = ship.position.clone(), sv = aimV.clone();
+          for (let i = 0; i < predCount; i++) {
+            stepGravity(sp, sv, 0.055, currentPlanet);
+            predDots[i].position.copy(sp);
+            predDots[i].visible = true;
+          }
+        } else {
+          predDots.forEach(d => d.visible = false);
+        }
+      } else if (mode === 'flight') {
+        stepGravity(ship.position, shipVel, dt, null);
+        ship.lookAt(ship.position.x + shipVel.x, 0, ship.position.z + shipVel.z);
+        if (Math.random() < dt * 20) fx.burst(ship.position, 0x38bdf8, 1, { speed: 0.4, life: 0.35, gravity: 0, round: true, scale: 0.65 });
+
+        // Check stars
+        for (const s of stars) {
+          if (!s.taken && ship.position.distanceTo(s.mesh.position) < 1.5) {
+            s.taken = true; s.mesh.visible = false; score += 2;
+            document.getElementById('ui-score').textContent = String(score);
+            MBG.sfx.coin(); fx.burst(s.mesh.position, 0xfde047, 14, { speed: 5 });
+          }
+        }
+        // Check planet capture / crash
+        for (const p of planets) {
+          const d = ship.position.distanceTo(p.g.position);
+          if (d < p.r + 0.35) { failGame(); break; }
+          if (!p.captured && d <= p.orbR + 0.45) {
+            p.captured = true;
+            currentPlanet = p;
+            p.orbRing.material.color.setHex(0x38bdf8);
+            orbitAngle = Math.atan2(ship.position.z - p.g.position.z, ship.position.x - p.g.position.x);
+            mode = 'orbit'; score += 1;
+            document.getElementById('ui-score').textContent = String(score);
+            MBG.sfx.chime(660 + Math.min(8, score) * 50);
+            fx.burst(ship.position, 0x4ade80, 14, { speed: 4.5 });
+            spawnAhead(p);
+            // Cleanup very old planets
+            if (planets.length > 5) { const old = planets.shift(); scene.remove(old.g); }
+            break;
+          }
+        }
+        // Out of bounds
+        if (currentPlanet && ship.position.distanceTo(currentPlanet.g.position) > 34) failGame();
+      }
+      const tgt = currentPlanet ? currentPlanet.g.position : ship.position;
+      camFocus.lerp(new THREE.Vector3(tgt.x, 0, tgt.z - 3.5), dt * 3);
+    } else {
+      camFocus.set(Math.sin(tAcc * 0.25) * 4, 0, -4);
+    }
+
+    const sh = fx.getShakeOffset(dt);
+    camera.position.set(camFocus.x + sh.x, 22 + sh.y, camFocus.z + 18);
+    camera.lookAt(camFocus.x, 0, camFocus.z);
+    fx.update(dt);
+    renderer.render(scene, camera);
+  }
+  animate();
+})();
+</script>
+</body>
+</html>

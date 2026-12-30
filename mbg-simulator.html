@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>MBG Simulator 3D — Dapur Umum Kopgab Merah Putih</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;user-select:none;}
+  html,body{width:100%;height:100%;overflow:hidden;background:#0f172a;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#fff;}
+  canvas{display:block;width:100%;height:100%;touch-action:none;}
+
+  /* HUD Top */
+  .hud-top{position:fixed;top:0;left:0;right:0;z-index:30;padding:10px 12px;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none;gap:8px;flex-wrap:wrap;}
+  .hud-group{display:flex;gap:7px;align-items:center;pointer-events:auto;flex-wrap:wrap;}
+  .btn-back{display:inline-flex;align-items:center;gap:5px;padding:8px 12px;border-radius:12px;background:rgba(15,23,42,0.78);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,0.16);color:#fff;text-decoration:none;font-weight:800;font-size:12px;cursor:pointer;transition:.15s;}
+  .btn-back:active{transform:scale(.95);}
+  .pill{padding:7px 11px;border-radius:12px;background:rgba(15,23,42,0.78);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,0.14);font-size:12px;font-weight:800;display:flex;align-items:center;gap:6px;box-shadow:0 6px 20px rgba(0,0,0,0.3);}
+  .pill .lbl{font-size:10px;color:#94a3b8;font-weight:700;text-transform:uppercase;letter-spacing:.6px;display:block;line-height:1;}
+  .pill .val{font-size:14px;color:#fde047;line-height:1.2;}
+  .pill.green .val{color:#4ade80;}
+  .pill.red .val{color:#fb7185;}
+  .pill.blue .val{color:#38bdf8;}
+
+  /* Camera & Utility pills */
+  .cam-bar{position:fixed;top:64px;right:12px;z-index:30;display:flex;flex-direction:column;gap:5px;}
+  .cam-btn{padding:6px 10px;border-radius:10px;background:rgba(15,23,42,0.72);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,0.14);color:#e2e8f0;font-size:11px;font-weight:700;cursor:pointer;}
+  .cam-btn.active{background:#dc2626;border-color:#fca5a5;color:#fff;}
+
+  /* Sidak Alert Banner */
+  #sidak-banner{position:fixed;top:68px;left:50%;transform:translateX(-50%);z-index:35;display:none;align-items:center;gap:10px;padding:10px 18px;border-radius:16px;background:linear-gradient(90deg,#991b1b,#dc2626,#991b1b);border:2px solid #fde047;box-shadow:0 0 30px rgba(239,68,68,0.75);animation:pulseAlert .55s infinite alternate;cursor:pointer;}
+  @keyframes pulseAlert{from{transform:translateX(-50%) scale(1);}to{transform:translateX(-50%) scale(1.05);}}
+  #sidak-banner strong{font-size:13px;letter-spacing:.5px;}
+  #sidak-banner small{display:block;font-size:11px;color:#fef08a;}
+
+  /* Station Status Floating Bars */
+  .world-hud{position:fixed;inset:0;pointer-events:none;z-index:20;overflow:hidden;}
+  .wtag{position:absolute;transform:translate(-50%,-100%);background:rgba(15,23,42,0.82);border:1px solid rgba(255,255,255,0.18);border-radius:10px;padding:4px 8px;font-size:11px;font-weight:800;text-align:center;min-width:74px;box-shadow:0 4px 14px rgba(0,0,0,0.45);transition:opacity .2s;}
+  .wtag .bar{height:5px;background:rgba(255,255,255,0.15);border-radius:99px;overflow:hidden;margin-top:3px;}
+  .wtag .fill{height:100%;width:0%;background:#22c55e;transition:width .08s linear;}
+
+  /* Bottom Action Dock */
+  .dock{position:fixed;bottom:0;left:0;right:0;z-index:30;padding:10px 10px max(12px,env(safe-area-inset-bottom));background:linear-gradient(to top,rgba(2,6,23,0.92),rgba(2,6,23,0.45),transparent);display:flex;justify-content:center;gap:8px;flex-wrap:wrap;}
+  .act{flex:1;min-width:74px;max-width:138px;border:1px solid rgba(255,255,255,0.18);border-radius:14px;padding:10px 8px;color:#fff;font-weight:800;font-size:12px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px;box-shadow:0 8px 22px rgba(0,0,0,0.4);transition:transform .1s,filter .15s;position:relative;overflow:hidden;}
+  .act:active{transform:scale(.93);}
+  .act .ic{font-size:20px;line-height:1;}
+  .act .sub{font-size:10px;opacity:.88;font-weight:700;}
+  .act.cook{background:linear-gradient(155deg,#ea580c,#9a3412);}
+  .act.pack{background:linear-gradient(155deg,#0284c7,#075985);}
+  .act.serve{background:linear-gradient(155deg,#16a34a,#14532d);}
+  .act.truck{background:linear-gradient(155deg,#d97706,#78350f);}
+  .act.upg{background:linear-gradient(155deg,#9333ea,#581c87);}
+  .act.sidak{background:linear-gradient(155deg,#ef4444,#7f1d1d);animation:glowRed 1s infinite alternate;}
+  @keyframes glowRed{from{box-shadow:0 0 10px rgba(239,68,68,.5);}to{box-shadow:0 0 24px rgba(250,204,21,.9);}}
+  .act .badge-num{position:absolute;top:5px;right:7px;background:rgba(0,0,0,0.5);border-radius:99px;padding:1px 6px;font-size:10px;color:#fde047;}
+  .act.disabled{opacity:.48;filter:grayscale(.45);}
+
+  /* Start Modal */
+  #start-modal{position:fixed;inset:0;z-index:50;background:radial-gradient(circle at 50% 35%,rgba(30,41,59,0.78),rgba(2,6,23,0.92));backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:20px;}
+  .modal-card{max-width:420px;width:100%;background:linear-gradient(160deg,#1e293b,#0f172a);border:1px solid rgba(255,255,255,0.16);border-radius:24px;padding:26px 22px;text-align:center;box-shadow:0 28px 70px rgba(0,0,0,0.65);}
+  .tag-top{display:inline-block;padding:4px 10px;border-radius:99px;background:rgba(220,38,38,0.25);border:1px solid #ef4444;color:#fca5a5;font-size:10px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;margin-bottom:10px;}
+  .modal-card h1{font-size:28px;font-weight:900;background:linear-gradient(90deg,#fff,#fde047,#fb923c);-webkit-background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:6px;}
+  .modal-card p{font-size:13px;color:#cbd5e1;line-height:1.5;margin-bottom:16px;}
+  .feats{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:left;margin-bottom:20px;}
+  .feat{background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.08);border-radius:12px;padding:8px 10px;font-size:11.5px;color:#e2e8f0;}
+  .btn-play{width:100%;padding:14px;border:none;border-radius:14px;background:linear-gradient(90deg,#dc2626,#f59e0b);color:#fff;font-weight:900;font-size:16px;letter-spacing:.5px;cursor:pointer;box-shadow:0 12px 30px rgba(239,68,68,0.4);}
+  .btn-play:active{transform:scale(.97);}
+
+  @media (max-width:600px){
+    .pill .val{font-size:12.5px;}
+    .pill{padding:6px 8px;}
+    .act{min-width:64px;padding:8px 4px;font-size:11px;}
+    .act .ic{font-size:18px;}
+    .cam-bar{top:106px;}
+  }
+</style>
+</head>
+<body>
+
+<div class="hud-top">
+  <div class="hud-group">
+    <a class="btn-back" href="../index.html">← Portal</a>
+    <div class="pill green"><span>💰</span><div><span class="lbl">Anggaran</span><span class="val" id="ui-money">Rp 150.000</span></div></div>
+    <div class="pill blue"><span>🍱</span><div><span class="lbl">Terdistribusi</span><span class="val" id="ui-served">0</span></div></div>
+    <div class="pill"><span>⭐</span><div><span class="lbl">Reputasi</span><span class="val" id="ui-rep">5.0</span></div></div>
+  </div>
+  <div class="hud-group">
+    <div class="pill"><span>Lv</span><div><span class="lbl">Dapur SPPG</span><span class="val" id="ui-lv">1</span></div></div>
+    <button class="btn-back" id="btn-sound" title="Suara">🔊</button>
+    <button class="btn-back" id="btn-ad" title="Bonus Iklan">📺 +Rp</button>
+  </div>
+</div>
+
+<div class="cam-bar">
+  <button class="cam-btn active" data-cam="iso">🎥 Iso</button>
+  <button class="cam-btn" data-cam="kitchen">🍳 Dapur</button>
+  <button class="cam-btn" data-cam="dock">🚚 Dermaga</button>
+</div>
+
+<div id="sidak-banner">
+  <span style="font-size:24px;">🚨</span>
+  <div><strong>SIDAK MENGAWAS!</strong><small id="sidak-sub">Tap cepat untuk lolosin inspeksi (0/5)</small></div>
+</div>
+
+<div class="world-hud" id="world-hud"></div>
+
+<div class="dock">
+  <button class="act cook" id="btn-cook"><span class="badge-num" id="b-raw">12</span><span class="ic">🍲</span><span>Masak</span><span class="sub" id="s-cook">Siap</span></button>
+  <button class="act pack" id="btn-pack"><span class="badge-num" id="b-cooked">0</span><span class="ic">🍱</span><span>Porsi</span><span class="sub" id="s-pack">Ompreng</span></button>
+  <button class="act serve" id="btn-serve"><span class="badge-num" id="b-packed">0</span><span class="ic">🛵</span><span>Bagikan</span><span class="sub" id="s-serve">Antre: 0</span></button>
+  <button class="act truck" id="btn-truck"><span class="ic">🚚</span><span>Restock</span><span class="sub" id="s-truck">Rp 25k</span></button>
+  <button class="act upg" id="btn-upg"><span class="ic">🏗️</span><span>Upgrade</span><span class="sub" id="s-upg">Rp 120k</span></button>
+</div>
+
+<div id="start-modal">
+  <div class="modal-card">
+    <div class="tag-top">🇮🇩 Local Pride • Upgraded 3D</div>
+    <h1>MBG Simulator 3D</h1>
+    <p>Kelola <strong>Dapur Umum SPPG Kopgab Merah Putih</strong> secara real-time dalam 3D! Masak porsi raksasa, tata ompreng stainless, sambut truk logistik, dan hadapi sidak dadakan.</p>
+    <div class="feats">
+      <div class="feat">🍳 <strong>Dapur PBR 3D:</strong> Lantai keramik reflektif, uap panci & hood stainless</div>
+      <div class="feat">🍱 <strong>Ompreng Nyata:</strong> Nasi, ayam, sayur, jeruk & susu 3D</div>
+      <div class="feat">🚚 <strong>Truk Logistik:</strong> Mundur otomatis saat restock bahan</div>
+      <div class="feat">🚨 <strong>Event Sidak:</strong> Pengawas berhelm kuning datang sidak</div>
+    </div>
+    <button class="btn-play" id="btn-start">MULAI OPERASIONAL 3D ▶</button>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>if(!window.THREE){document.write('<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/three.min.js"><\/script>');}</script>
+<script src="../shared/mbg-sdk.js"></script>
+<script src="../shared/three-fx.js"></script>
+<script>
+(function(){
+  if (!MBGFX.checkThree()) return;
+
+  // --- Core Renderer & Scene ---
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.28;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  document.body.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.2, 420);
+  const camTarget = new THREE.Vector3(0, 1.3, 0.5);
+  const orbit = MBGFX.attachOrbit(renderer.domElement, camera, camTarget, { yaw: 0.68, pitch: 0.60, dist: 19.5, minDist: 10, maxDist: 30 });
+
+  const sky = MBGFX.createSkyDome(scene, {
+    top: 0x0284c7, mid: 0x7dd3fc, horizon: 0xfde68a, ground: 0x334155,
+    sunDir: new THREE.Vector3(0.55, 0.45, -0.65), sunColor: 0xfff7ed, cloudiness: 0.42
+  });
+  scene.environment = MBGFX.createEnvMap(renderer, { top: 0x38bdf8, horizon: 0xfef3c7, ground: 0x334155 });
+  const lights = MBGFX.setupLighting(scene, 'day');
+  scene.fog = new THREE.FogExp2(0xdbeafe, 0.0042);
+
+  const fx = MBGFX.createFXManager(scene, camera);
+
+  // --- Game State ---
+  const G = {
+    started: false,
+    money: 150000,
+    served: 0,
+    rep: 5.0,
+    level: 1,
+    raw: 14,
+    cooked: 2,
+    packed: 1,
+    cookProgress: 0,
+    cooking: false,
+    packProgress: 0,
+    packing: false,
+    truckState: 'away', // away | arriving | unloading | leaving
+    truckTimer: 0,
+    sidakActive: false,
+    sidakClicks: 0,
+    sidakTarget: 5,
+    sidakTimer: 0,
+    nextSidak: 24,
+    dayTime: 0.2,
+    queue: [],
+    spawnTimer: 1.5,
+    autoHelperTimer: 0,
+    combo: 0
+  };
+
+  function getUpgCost() { return Math.round(120000 * Math.pow(1.85, G.level - 1)); }
+  function getTruckCost() { return 25000; }
+  function getPricePerTray() { return 18000 + (G.level - 1) * 6500; }
+
+  // --- Textures ---
+  const texFloor = MBGFX.textures.tiles('#f1f5f9', '#cbd5e1', '#64748b', 4, 4, 4, 3);
+  const texWall = MBGFX.textures.tiles('#f8fafc', '#e2e8f0', '#94a3b8', 4, 4, 4, 1.5);
+  const texSteel = MBGFX.textures.brushedMetal('#d4dde8', 2, 1);
+  const texAsphalt = MBGFX.textures.asphalt({ rx: 3, ry: 2, lanes: 0 });
+  const texGrass = MBGFX.textures.grass('#4d8b3f', 6, 6);
+  const texWood = MBGFX.textures.wood('#b4783a', '#7c4d1f', 1, 1);
+
+  // --- World Ground & Courtyard ---
+  const grass = new THREE.Mesh(
+    new THREE.PlaneGeometry(140, 140),
+    new THREE.MeshStandardMaterial({ map: texGrass.map, bumpMap: texGrass.bumpMap, bumpScale: 0.08, roughness: 0.95 })
+  );
+  grass.rotation.x = -Math.PI / 2; grass.position.y = -0.08; grass.receiveShadow = true;
+  scene.add(grass);
+
+  // Loading road asphalt
+  const road = new THREE.Mesh(
+    new THREE.BoxGeometry(44, 0.14, 9.5),
+    new THREE.MeshStandardMaterial({ map: texAsphalt.map, normalMap: texAsphalt.normalMap, roughnessMap: texAsphalt.roughnessMap, roughness: 0.88 })
+  );
+  road.position.set(0, -0.02, 7.2); road.receiveShadow = true;
+  scene.add(road);
+
+  // Yellow parking bay lines
+  const bayMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+  [[-4.5, 4.2], [-1.5, 4.2], [-4.5, 9.8], [-1.5, 9.8]].forEach((p, i) => {
+    const line = new THREE.Mesh(new THREE.PlaneGeometry(i < 2 ? 0.18 : 0.18, 2.2), bayMat);
+    line.rotation.x = -Math.PI / 2; line.position.set(p[0] + 6, 0.06, p[1] + 1.0); scene.add(line);
+  });
+
+  // Kitchen foundation slab
+  const slab = new THREE.Mesh(
+    new THREE.BoxGeometry(15.2, 0.36, 9.8),
+    new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85 })
+  );
+  slab.position.set(0, 0.02, -1.6); slab.receiveShadow = true; slab.castShadow = true;
+  scene.add(slab);
+
+  // Wet reflective ceramic kitchen floor
+  const kFloor = new THREE.Mesh(
+    new THREE.PlaneGeometry(14.6, 9.2),
+    new THREE.MeshStandardMaterial({ map: texFloor.map, normalMap: texFloor.normalMap, roughnessMap: texFloor.roughnessMap, roughness: 0.25, metalness: 0.12 })
+  );
+  kFloor.rotation.x = -Math.PI / 2; kFloor.position.set(0, 0.21, -1.6); kFloor.receiveShadow = true;
+  scene.add(kFloor);
+
+  // Walls (cutaway diorama style so camera sees clearly!)
+  const wallMat = new THREE.MeshStandardMaterial({ map: texWall.map, normalMap: texWall.normalMap, roughness: 0.32, metalness: 0.05 });
+  const backWall = new THREE.Mesh(new THREE.BoxGeometry(15.0, 4.8, 0.35), wallMat);
+  backWall.position.set(0, 2.6, -6.2); backWall.castShadow = true; backWall.receiveShadow = true;
+  scene.add(backWall);
+
+  const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.35, 4.8, 9.5), wallMat);
+  leftWall.position.set(-7.35, 2.6, -1.6); leftWall.castShadow = true; leftWall.receiveShadow = true;
+  scene.add(leftWall);
+
+  // Red-white accent trim stripe on walls
+  const redTrim = new THREE.Mesh(new THREE.BoxGeometry(15.1, 0.36, 0.4), new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 }));
+  redTrim.position.set(0, 4.95, -6.2); scene.add(redTrim);
+  const whtTrim = new THREE.Mesh(new THREE.BoxGeometry(15.1, 0.25, 0.4), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45 }));
+  whtTrim.position.set(0, 4.66, -6.2); scene.add(whtTrim);
+
+  // Crisp MBG Signage Banner
+  const signTex = MBGFX.textures.sign([
+    { text: 'DAPUR UMUM MBG — SPPG #01', size: 38, shadow: true },
+    { text: 'KOPGAB MERAH PUTIH • GIZI MAKSIMAL', size: 22, color: '#fef08a' }
+  ], { bg: '#b91c1c', bg2: '#7f1d1d', border: '#fde047', w: 640, h: 160 });
+  const banner = new THREE.Mesh(
+    new THREE.BoxGeometry(7.2, 1.55, 0.16),
+    [new THREE.MeshStandardMaterial({color:0x7f1d1d}),new THREE.MeshStandardMaterial({color:0x7f1d1d}),new THREE.MeshStandardMaterial({color:0x7f1d1d}),new THREE.MeshStandardMaterial({color:0x7f1d1d}),new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.35 }),new THREE.MeshStandardMaterial({color:0x7f1d1d})]
+  );
+  banner.position.set(0, 3.65, -5.94); scene.add(banner);
+
+  // Overhead stainless light bar & glow
+  const lampBar = new THREE.Mesh(new THREE.BoxGeometry(10, 0.18, 0.4), new THREE.MeshBasicMaterial({ color: 0xfefce8 }));
+  lampBar.position.set(-0.5, 4.6, -2.8); scene.add(lampBar);
+  const kPoint = new THREE.PointLight(0xfffbeb, 0.9, 18);
+  kPoint.position.set(0, 4.2, -1.5); scene.add(kPoint);
+
+  // Exterior palm trees & fence
+  [[-12, -4], [-11, 2.5], [12, -5], [13.5, 1.5], [11, 13.5], [-10, 14]].forEach((p, i) => {
+    const palm = MBGFX.geo.createPalmTree(5.4 + (i % 3) * 1.1);
+    palm.position.set(p[0], -0.05, p[1]);
+    palm.rotation.y = i * 1.3;
+    scene.add(palm);
+  });
+
+  // Materials
+  const steelMat = new THREE.MeshStandardMaterial({ map: texSteel.map, roughnessMap: texSteel.roughnessMap, bumpMap: texSteel.bumpMap, bumpScale: 0.015, metalness: 0.88, roughness: 0.24 });
+  const darkMetal = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.72, roughness: 0.35 });
+  const interactive = [];
+
+  // --- STATION 1: KOMPOR RAKSASA & PANCI (Cook) ---
+  const stoveGrp = new THREE.Group();
+  stoveGrp.position.set(-4.0, 0.21, -4.3);
+  const stoveBody = new THREE.Mesh(MBGFX.geo.roundedBox(4.2, 1.1, 1.8, 0.08, 1), steelMat);
+  stoveBody.position.y = 0.55; stoveBody.castShadow = true; stoveBody.receiveShadow = true;
+  stoveGrp.add(stoveBody);
+
+  // Exhaust hood above stove
+  const hood = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.75, 2.1), steelMat);
+  hood.position.set(0, 3.65, -0.1); hood.castShadow = true; stoveGrp.add(hood);
+  const duct = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 1.6, 12), steelMat);
+  duct.position.set(0, 4.6, -0.4); stoveGrp.add(duct);
+
+  // Pots & blue gas flames
+  const flameMats = [];
+  const pots = [];
+  [-1.05, 1.05].forEach((px, idx) => {
+    const burner = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.06, 8, 20), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+    burner.rotation.x = Math.PI / 2; burner.position.set(px, 1.13, 0);
+    stoveGrp.add(burner); flameMats.push(burner.material);
+
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.62, 0.76, 20), steelMat);
+    pot.position.set(px, 1.54, 0); pot.castShadow = true; stoveGrp.add(pot);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.04, 8, 20), darkMetal);
+    rim.rotation.x = Math.PI / 2; rim.position.set(px, 1.92, 0); stoveGrp.add(rim);
+    const soup = new THREE.Mesh(new THREE.CircleGeometry(0.64, 18), new THREE.MeshStandardMaterial({ color: idx === 0 ? 0xf8fafc : 0xd97706, roughness: 0.35 }));
+    soup.rotation.x = -Math.PI / 2; soup.position.set(px, 1.88, 0); stoveGrp.add(soup);
+    pots.push(pot);
+  });
+  stoveGrp.userData.station = 'cook';
+  scene.add(stoveGrp);
+  interactive.push(stoveBody);
+
+  // Chef NPC #1
+  const chef1 = MBGFX.geo.createHuman({ shirt: 0xffffff, apron: 0xdc2626, pants: 0x1e293b, hat: 'chef' });
+  chef1.position.set(-4.0, 0.21, -2.65); chef1.rotation.y = Math.PI;
+  scene.add(chef1);
+
+  // Extra Chef NPC #2 (Unlocked Level 2!)
+  const chef2 = MBGFX.geo.createHuman({ shirt: 0xffffff, apron: 0x16a34a, pants: 0x0f172a, hat: 'chef' });
+  chef2.position.set(0.8, 0.21, -2.65); chef2.rotation.y = Math.PI;
+  chef2.visible = false;
+  scene.add(chef2);
+
+  // --- STATION 2: MEJA STAINLESS OMPRENG (Pack) ---
+  const packGrp = new THREE.Group();
+  packGrp.position.set(1.2, 0.21, -3.9);
+  const packTable = new THREE.Mesh(MBGFX.geo.roundedBox(4.8, 1.05, 1.8, 0.06, 1), steelMat);
+  packTable.position.y = 0.525; packTable.castShadow = true; packTable.receiveShadow = true;
+  packGrp.add(packTable);
+
+  // Real 3D Ompreng trays builder (nasi, ayam, sayur, jeruk, susu!)
+  function createOmpreng() {
+    const t = new THREE.Group();
+    const tray = new THREE.Mesh(MBGFX.geo.roundedBox(0.88, 0.12, 0.62, 0.03, 1), steelMat);
+    tray.castShadow = true; t.add(tray);
+    // Nasi putih
+    const rice = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), new THREE.MeshStandardMaterial({ color: 0xfefce8, roughness: 0.7 }));
+    rice.scale.set(1.2, 0.65, 1); rice.position.set(-0.22, 0.09, -0.1); t.add(rice);
+    // Ayam goreng
+    const chkn = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.55 }));
+    chkn.scale.set(1.3, 0.75, 0.85); chkn.position.set(0.16, 0.09, -0.12); t.add(chkn);
+    // Sayur hijau
+    const veg = new THREE.Mesh(new THREE.DodecahedronGeometry(0.11, 0), new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.8 }));
+    veg.position.set(-0.18, 0.09, 0.14); t.add(veg);
+    // Jeruk
+    const org = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.4 }));
+    org.position.set(0.12, 0.10, 0.14); t.add(org);
+    // Kotak susu
+    const milk = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.24, 0.13), new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3 }));
+    milk.position.set(0.32, 0.16, 0.08); t.add(milk);
+    return t;
+  }
+
+  const omprengStack = [];
+  for (let i = 0; i < 6; i++) {
+    const om = createOmpreng();
+    const row = Math.floor(i / 3), col = i % 3;
+    om.position.set(-1.3 + col * 1.15, 1.12, -0.25 + row * 0.65);
+    om.visible = false;
+    packGrp.add(om);
+    omprengStack.push(om);
+  }
+  packGrp.userData.station = 'pack';
+  scene.add(packGrp);
+  interactive.push(packTable);
+
+  // Supply shelves (rear right)
+  const shelf = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.5, 0.9), new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.5, roughness: 0.5 }));
+  shelf.position.set(5.4, 1.46, -5.2); shelf.castShadow = true; scene.add(shelf);
+  const crateMat = new THREE.MeshStandardMaterial({ map: texWood.map, normalMap: texWood.normalMap, roughness: 0.85 });
+  const rawCrates = [];
+  for (let i = 0; i < 6; i++) {
+    const c = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.46, 0.65), i % 2 === 0 ? crateMat : new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.6 }));
+    c.position.set(4.65 + (i % 3) * 0.78, 0.85 + Math.floor(i / 3) * 0.82, -5.18);
+    c.castShadow = true; scene.add(c); rawCrates.push(c);
+  }
+
+  // --- STATION 3: MEJA DISTRIBUSI & CONVEYOR (Serve) ---
+  const serveGrp = new THREE.Group();
+  serveGrp.position.set(-1.2, 0.21, 1.6);
+  const serveCounter = new THREE.Mesh(MBGFX.geo.roundedBox(7.2, 1.05, 1.45, 0.08, 1), new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.35, metalness: 0.2 }));
+  serveCounter.position.y = 0.525; serveCounter.castShadow = true; serveCounter.receiveShadow = true;
+  serveGrp.add(serveCounter);
+  const serveTop = new THREE.Mesh(new THREE.BoxGeometry(7.4, 0.14, 1.6), steelMat);
+  serveTop.position.y = 1.1; serveTop.receiveShadow = true; serveGrp.add(serveTop);
+
+  // Rolling distribution trays on counter
+  const serveTrays = [];
+  for (let i = 0; i < 5; i++) {
+    const om = createOmpreng();
+    om.position.set(-2.5 + i * 1.25, 1.22, 0);
+    om.visible = false; serveGrp.add(om); serveTrays.push(om);
+  }
+  serveGrp.userData.station = 'serve';
+  scene.add(serveGrp);
+  interactive.push(serveCounter);
+
+  // --- Upgrade Visual Props (Unlocked Lv 3–5) ---
+  const upgradeProps = {
+    lv2Pot: null,
+    lv3Rack: new THREE.Group(),
+    lv4AC: new THREE.Group(),
+    lv5Gold: new THREE.Group()
+  };
+  // Lv3 Rack
+  const rack = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.8, 0.85), steelMat);
+  rack.position.set(-6.5, 1.1, -0.5); rack.castShadow = true; upgradeProps.lv3Rack.add(rack);
+  upgradeProps.lv3Rack.visible = false; scene.add(upgradeProps.lv3Rack);
+  // Lv4 AC Unit on back wall
+  const ac = new THREE.Mesh(MBGFX.geo.roundedBox(1.8, 0.55, 0.42, 0.06, 1), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25 }));
+  ac.position.set(5.4, 3.85, -5.8); upgradeProps.lv4AC.add(ac);
+  upgradeProps.lv4AC.visible = false; scene.add(upgradeProps.lv4AC);
+  // Lv5 Golden VIP arch trim
+  const gMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.9, roughness: 0.18 });
+  const gBar = new THREE.Mesh(new THREE.BoxGeometry(15.2, 0.25, 0.45), gMat);
+  gBar.position.set(0, 5.2, -6.2); upgradeProps.lv5Gold.add(gBar);
+  upgradeProps.lv5Gold.visible = false; scene.add(upgradeProps.lv5Gold);
+
+  // --- STATION 4: TRUK LOGISTIK MBG ---
+  const truck = MBGFX.geo.createTruck({
+    cabColor: 0xf59e0b, boxColor: 0xb91c1c, boxBg: '#991b1b', beacon: true,
+    slogan: [{ text: 'LOGISTIK MBG', size: 50, shadow: true }, { text: 'KOPGAB MERAH PUTIH', size: 28, color: '#fef08a' }]
+  });
+  truck.rotation.y = -Math.PI / 2;
+  truck.position.set(22, 0.05, 7.2);
+  scene.add(truck);
+
+  // --- INSPECTOR SIDAK NPC ---
+  const inspector = MBGFX.geo.createHuman({ shirt: 0x334155, apron: 0xfacc15, pants: 0x0f172a, hat: 'helmet', hatColor: 0xfacc15 });
+  inspector.position.set(-14, 0.05, 3.6);
+  inspector.visible = false;
+  scene.add(inspector);
+  const sirenLight = new THREE.PointLight(0xff2222, 0, 12);
+  sirenLight.position.set(0, 2.2, 0);
+  inspector.add(sirenLight);
+
+  // --- Floating World Tags ---
+  const wHud = document.getElementById('world-hud');
+  function makeTag(label, worldPos, color) {
+    const el = document.createElement('div');
+    el.className = 'wtag';
+    el.innerHTML = '<div>' + label + '</div><div class="bar"><div class="fill" style="background:' + color + '"></div></div>';
+    wHud.appendChild(el);
+    return { el, pos: worldPos, fill: el.querySelector('.fill'), txt: el.firstChild };
+  }
+  const tagCook = makeTag('🍲 Masak', new THREE.Vector3(-4.0, 2.6, -4.3), '#fb923c');
+  const tagPack = makeTag('🍱 Porsi', new THREE.Vector3(1.2, 2.2, -3.9), '#38bdf8');
+  const tagServe = makeTag('🛵 Bagikan', new THREE.Vector3(-1.2, 2.2, 1.6), '#22c55e');
+
+  // --- Helpers: Queue Spawn ---
+  const shirtColors = [0x2563eb, 0x0ea5e9, 0x16a34a, 0x9333ea, 0xec4899, 0xf97316, 0x0891b2];
+  function spawnVisitor() {
+    if (G.queue.length >= 6) return;
+    const isSchool = Math.random() < 0.7;
+    const npc = MBGFX.geo.createHuman({
+      shirt: isSchool ? 0xf8fafc : shirtColors[Math.floor(Math.random() * shirtColors.length)],
+      pants: isSchool ? 0x991b1b : 0x1e293b,
+      hat: isSchool ? 'cap' : 'none',
+      hatColor: 0xdc2626
+    });
+    npc.position.set(-10 + Math.random() * -2, 0.05, 4.1);
+    scene.add(npc);
+    G.queue.push({ mesh: npc, state: 'walkIn', slot: G.queue.length, phase: Math.random() * 6, waitTime: 0 });
+  }
+
+  function reassignSlots() {
+    G.queue.filter(q => q.state !== 'leaving').forEach((q, idx) => { q.slot = idx; });
+  }
+
+  // --- Game Actions ---
+  function doCook() {
+    if (!G.started) return;
+    if (G.cooking) { MBG.sfx.click(); G.cookProgress = Math.min(1, G.cookProgress + 0.25); return; }
+    if (G.raw <= 0) { MBG.sfx.error(); fx.popup(new THREE.Vector3(-4, 2.4, -4), 'Bahan Habis! Panggil Truk!', '#fb7185'); return; }
+    G.raw -= 1;
+    G.cooking = true;
+    G.cookProgress = 0.05;
+    MBG.sfx.sizzle();
+    fx.steam(new THREE.Vector3(-4, 2.1, -4.3), 4);
+  }
+
+  function doPack() {
+    if (!G.started) return;
+    if (G.packing) { MBG.sfx.click(); G.packProgress = Math.min(1, G.packProgress + 0.34); return; }
+    if (G.cooked <= 0) { MBG.sfx.error(); fx.popup(new THREE.Vector3(1.2, 2.0, -3.9), 'Masak Dulu!', '#fb7185'); return; }
+    G.cooked -= 1;
+    G.packing = true;
+    G.packProgress = 0.1;
+    MBG.sfx.pop();
+  }
+
+  function doServe() {
+    if (!G.started) return;
+    const readyCustomer = G.queue.find(q => q.state === 'waiting');
+    if (G.packed <= 0) { MBG.sfx.error(); fx.popup(new THREE.Vector3(-1.2, 2.0, 1.6), 'Porsi Kosong!', '#fb7185'); return; }
+    if (!readyCustomer) { MBG.sfx.click(); fx.popup(new THREE.Vector3(-1.2, 2.0, 1.6), 'Tunggu Antrean...', '#fde047'); return; }
+    G.packed -= 1;
+    readyCustomer.state = 'leaving';
+    reassignSlots();
+    G.served += 1;
+    G.combo = Math.min(8, G.combo + 1);
+    const earn = Math.round(getPricePerTray() * (1 + (G.combo - 1) * 0.06));
+    G.money += earn;
+    G.rep = Math.min(5.0, G.rep + 0.04);
+    MBG.addCoins(25 + G.level * 10);
+    MBG.submitScore('mbg-simulator', G.served);
+    MBG.sfx.cash();
+    fx.burst(new THREE.Vector3(-1.2, 1.6, 1.6), 0x4ade80, 12, { speed: 4.5, life: 0.6 });
+    fx.popup(readyCustomer.mesh.position.clone().add(new THREE.Vector3(0, 2.0, 0)), '+' + MBG.formatRp(earn) + (G.combo >= 3 ? ' x' + G.combo : ''), '#4ade80');
+  }
+
+  function doTruck() {
+    if (!G.started) return;
+    if (G.truckState !== 'away') { MBG.sfx.click(); return; }
+    const cost = getTruckCost();
+    if (G.money < cost) { MBG.sfx.error(); fx.popup(new THREE.Vector3(4, 2.5, 6), 'Anggaran Kurang!', '#fb7185'); return; }
+    G.money -= cost;
+    G.truckState = 'arriving';
+    G.truckTimer = 0;
+    MBG.sfx.horn();
+    fx.popup(new THREE.Vector3(6, 3.0, 7.2), '🚚 Truk Meluncur!', '#fde047');
+  }
+
+  function doUpgrade() {
+    if (!G.started) return;
+    if (G.level >= 5) { MBG.sfx.win(); return; }
+    const cost = getUpgCost();
+    if (G.money < cost) { MBG.sfx.error(); return; }
+    G.money -= cost;
+    G.level += 1;
+    MBG.sfx.upgrade();
+    MBG.addCoins(250);
+    fx.shake(0.35);
+    fx.burst(new THREE.Vector3(0, 2.8, -2), 0xfacc15, 28, { speed: 7, life: 0.95 });
+    fx.popup(new THREE.Vector3(0, 3.6, -2), 'UPGRADE DAPUR LV.' + G.level + '!', '#fde047');
+    if (G.level >= 2) chef2.visible = true;
+    if (G.level >= 3) upgradeProps.lv3Rack.visible = true;
+    if (G.level >= 4) upgradeProps.lv4AC.visible = true;
+    if (G.level >= 5) upgradeProps.lv5Gold.visible = true;
+  }
+
+  function tapSidak() {
+    if (!G.sidakActive) return;
+    G.sidakClicks += 1;
+    MBG.sfx.stamp();
+    fx.burst(inspector.position.clone().add(new THREE.Vector3(0, 1.5, 0)), 0xfde047, 10, { speed: 5 });
+    document.getElementById('sidak-sub').textContent = 'Tap cepat untuk lolosin inspeksi (' + G.sidakClicks + '/' + G.sidakTarget + ')';
+    if (G.sidakClicks >= G.sidakTarget) {
+      G.sidakActive = false;
+      inspector.visible = false;
+      sirenLight.intensity = 0;
+      document.getElementById('sidak-banner').style.display = 'none';
+      const bonus = 45000 * G.level;
+      G.money += bonus;
+      G.rep = Math.min(5.0, G.rep + 0.25);
+      MBG.addCoins(180);
+      MBG.sfx.win();
+      fx.popup(new THREE.Vector3(0, 3.0, 2.0), 'SIDAK LOLOS! +' + MBG.formatRp(bonus), '#4ade80');
+      G.nextSidak = 32 + Math.random() * 14;
+    }
+  }
+
+  // --- Raycast Click on 3D Stations ---
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2();
+  renderer.domElement.addEventListener('pointerup', (e) => {
+    if (!G.started || orbit.wasDrag()) return;
+    pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+    pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+    raycaster.setFromCamera(pointer, camera);
+    if (G.sidakActive && raycaster.intersectObject(inspector, true).length > 0) { tapSidak(); return; }
+    if (raycaster.intersectObject(stoveGrp, true).length > 0) doCook();
+    else if (raycaster.intersectObject(packGrp, true).length > 0) doPack();
+    else if (raycaster.intersectObject(serveGrp, true).length > 0) doServe();
+    else if (raycaster.intersectObject(truck, true).length > 0) doTruck();
+  });
+
+  // --- UI Wiring ---
+  document.getElementById('btn-start').onclick = () => {
+    MBG.sfx.unlock(); MBG.sfx.upgrade(); MBG.recordPlay('mbg-simulator');
+    document.getElementById('start-modal').style.display = 'none';
+    G.started = true;
+    spawnVisitor(); spawnVisitor();
+  };
+  document.getElementById('btn-cook').onclick = doCook;
+  document.getElementById('btn-pack').onclick = doPack;
+  document.getElementById('btn-serve').onclick = doServe;
+  document.getElementById('btn-truck').onclick = doTruck;
+  document.getElementById('btn-upg').onclick = doUpgrade;
+  document.getElementById('sidak-banner').onclick = tapSidak;
+
+  document.getElementById('btn-sound').onclick = function() {
+    this.textContent = MBG.toggleSound() ? '🔊' : '🔇';
+  };
+  document.getElementById('btn-sound').textContent = MBG.isSoundOn() ? '🔊' : '🔇';
+
+  document.getElementById('btn-ad').onclick = () => {
+    MBG.requestRewardedAd('Dana Talangan MBG +Rp 100.000', () => {
+      G.money += 100000; G.raw += 10;
+      fx.popup(new THREE.Vector3(0, 3, 0), '+Rp 100.000 & +10 Bahan!', '#4ade80');
+    });
+  };
+
+  document.querySelectorAll('.cam-btn').forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll('.cam-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const mode = btn.dataset.cam;
+      if (mode === 'iso') { camTarget.set(0, 1.3, 0.5); orbit.setPreset(0.68, 0.60, 19.5); }
+      else if (mode === 'kitchen') { camTarget.set(-0.8, 1.6, -3.5); orbit.setPreset(0.15, 0.44, 11.8); }
+      else { camTarget.set(1.5, 1.4, 5.2); orbit.setPreset(-0.62, 0.46, 15.5); }
+      MBG.sfx.click();
+    };
+  });
+
+  function updateUI() {
+    document.getElementById('ui-money').textContent = MBG.formatRp(G.money);
+    document.getElementById('ui-served').textContent = String(G.served);
+    document.getElementById('ui-rep').textContent = G.rep.toFixed(1);
+    document.getElementById('ui-lv').textContent = G.level + '/5';
+    document.getElementById('b-raw').textContent = G.raw;
+    document.getElementById('b-cooked').textContent = G.cooked;
+    document.getElementById('b-packed').textContent = G.packed;
+    const waitingCount = G.queue.filter(q => q.state === 'waiting').length;
+    document.getElementById('s-cook').textContent = G.cooking ? Math.round(G.cookProgress * 100) + '%' : 'Siap';
+    document.getElementById('s-pack').textContent = G.packing ? Math.round(G.packProgress * 100) + '%' : 'Ompreng';
+    document.getElementById('s-serve').textContent = 'Antre: ' + waitingCount;
+    document.getElementById('s-truck').textContent = G.truckState === 'away' ? MBG.formatRp(getTruckCost()) : 'Jalan...';
+    document.getElementById('s-upg').textContent = G.level >= 5 ? 'MAX' : MBG.formatRp(getUpgCost());
+    document.getElementById('btn-upg').classList.toggle('disabled', G.level >= 5 || G.money < getUpgCost());
+    document.getElementById('btn-truck').classList.toggle('disabled', G.truckState !== 'away' || G.money < getTruckCost());
+
+    // Sync physical 3D stacks
+    omprengStack.forEach((m, i) => { m.visible = i < Math.min(6, G.cooked); });
+    serveTrays.forEach((m, i) => { m.visible = i < Math.min(5, G.packed); });
+    rawCrates.forEach((m, i) => { m.visible = i < Math.ceil(G.raw / 3); });
+  }
+
+  function projectTag(tag, pct, labelTxt) {
+    const v = tag.pos.clone().project(camera);
+    if (v.z > 1) { tag.el.style.opacity = '0'; return; }
+    tag.el.style.opacity = '1';
+    tag.el.style.left = ((v.x * 0.5 + 0.5) * window.innerWidth) + 'px';
+    tag.el.style.top = ((-v.y * 0.5 + 0.5) * window.innerHeight) + 'px';
+    tag.fill.style.width = Math.max(0, Math.min(100, pct * 100)) + '%';
+    if (labelTxt) tag.txt.textContent = labelTxt;
+  }
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // --- Main Loop ---
+  const clock = new THREE.Clock();
+  let tAcc = 0;
+
+  function animate() {
+    requestAnimationFrame(animate);
+    const dt = Math.min(0.05, clock.getDelta());
+    tAcc += dt;
+
+    sky.update(tAcc);
+
+    // Subtle day warmth breathing
+    const sunElev = 0.42 + Math.sin(tAcc * 0.04) * 0.14;
+    sky.uniforms.sunDir.value.set(0.55, sunElev, -0.65).normalize();
+
+    if (G.started) {
+      // Cooking progress
+      if (G.cooking) {
+        G.cookProgress += dt * (0.42 + G.level * 0.12);
+        if (Math.random() < dt * 7) fx.steam(new THREE.Vector3(-4 + (Math.random() - 0.5) * 2.1, 2.2, -4.3), 1);
+        flameMats.forEach(fm => fm.color.setHex(0x60a5fa));
+        chef1.userData.walk(tAcc * 7, 0.25);
+        if (G.cookProgress >= 1) {
+          G.cooking = false; G.cookProgress = 0;
+          G.cooked += 2;
+          MBG.sfx.chime(760);
+          fx.burst(new THREE.Vector3(-4, 2.2, -4.3), 0xfb923c, 10, { speed: 4 });
+          fx.popup(new THREE.Vector3(-4, 2.8, -4.3), '+2 Matang!', '#fde047');
+        }
+      } else {
+        flameMats.forEach(fm => fm.color.setHex(0x1e3a8a));
+        chef1.userData.walk(tAcc * 1.5, 0.06);
+      }
+
+      // Packing progress
+      if (G.packing) {
+        G.packProgress += dt * (0.65 + G.level * 0.14);
+        if (G.packProgress >= 1) {
+          G.packing = false; G.packProgress = 0;
+          G.packed += 1;
+          MBG.sfx.pop();
+          fx.burst(new THREE.Vector3(1.2, 1.8, -3.9), 0x38bdf8, 8, { speed: 3.5 });
+          fx.popup(new THREE.Vector3(1.2, 2.4, -3.9), '+1 Ompreng', '#38bdf8');
+        }
+      }
+
+      // Auto-helper Chef at Level 2+
+      if (G.level >= 2) {
+        chef2.userData.walk(tAcc * 5.5, 0.28);
+        G.autoHelperTimer += dt;
+        if (G.autoHelperTimer >= Math.max(2.2, 6.2 - G.level * 0.9)) {
+          G.autoHelperTimer = 0;
+          if (!G.packing && G.cooked > 0) doPack();
+          else if (!G.cooking && G.raw > 0 && G.cooked < 4) doCook();
+        }
+      }
+
+      // Spawn & move customer queue
+      G.spawnTimer -= dt;
+      if (G.spawnTimer <= 0) {
+        spawnVisitor();
+        G.spawnTimer = Math.max(2.6, 5.2 - G.level * 0.45);
+      }
+      for (let i = G.queue.length - 1; i >= 0; i--) {
+        const q = G.queue[i];
+        q.phase += dt * 7;
+        if (q.state === 'walkIn') {
+          const tx = -2.2 + q.slot * 1.28;
+          const tz = 3.55;
+          const dx = tx - q.mesh.position.x, dz = tz - q.mesh.position.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist < 0.14) { q.state = 'waiting'; q.mesh.rotation.y = Math.PI; }
+          else {
+            q.mesh.position.x += (dx / dist) * dt * 2.8;
+            q.mesh.position.z += (dz / dist) * dt * 2.8;
+            q.mesh.rotation.y = Math.atan2(dx, dz);
+            q.mesh.userData.walk(q.phase, 0.55);
+          }
+        } else if (q.state === 'waiting') {
+          q.waitTime += dt;
+          q.mesh.userData.walk(tAcc * 2 + q.slot, 0.06);
+          const tx = -2.2 + q.slot * 1.28;
+          q.mesh.position.x += (tx - q.mesh.position.x) * dt * 4;
+          if (q.waitTime > 26) {
+            q.state = 'leaving';
+            G.rep = Math.max(1.0, G.rep - 0.18);
+            G.combo = 0;
+            reassignSlots();
+            fx.popup(q.mesh.position.clone().add(new THREE.Vector3(0, 2, 0)), 'Bosan!', '#fb7185');
+          }
+        } else if (q.state === 'leaving') {
+          q.mesh.position.x += dt * 3.6;
+          q.mesh.rotation.y = Math.PI / 2;
+          q.mesh.userData.walk(q.phase, 0.6);
+          if (q.mesh.position.x > 13) { scene.remove(q.mesh); G.queue.splice(i, 1); }
+        }
+      }
+
+      // Truck logistics sequence
+      if (G.truckState === 'arriving') {
+        truck.position.x -= dt * 7.5;
+        truck.userData.wheels.forEach(w => w.rotation.x += dt * 10);
+        truck.userData.beacon.visible = (Math.floor(tAcc * 8) % 2 === 0);
+        if (truck.position.x <= 3.0) {
+          truck.position.x = 3.0; G.truckState = 'unloading'; G.truckTimer = 1.6;
+          MBG.sfx.pop();
+        }
+      } else if (G.truckState === 'unloading') {
+        truck.userData.beacon.visible = (Math.floor(tAcc * 10) % 2 === 0);
+        G.truckTimer -= dt;
+        if (G.truckTimer <= 0) {
+          G.raw += 16;
+          fx.burst(new THREE.Vector3(3.0, 1.8, 6.2), 0xfde047, 16, { speed: 5 });
+          fx.popup(new THREE.Vector3(3.0, 3.0, 6.2), '+16 Bahan Restock!', '#4ade80');
+          MBG.sfx.coin();
+          G.truckState = 'leaving';
+        }
+      } else if (G.truckState === 'leaving') {
+        truck.position.x -= dt * 8.5;
+        truck.userData.wheels.forEach(w => w.rotation.x += dt * 11);
+        if (truck.position.x < -22) { truck.position.x = 22; G.truckState = 'away'; }
+      }
+
+      // Random Sidak Event
+      if (!G.sidakActive) {
+        G.nextSidak -= dt;
+        if (G.nextSidak <= 0) {
+          G.sidakActive = true;
+          G.sidakClicks = 0;
+          G.sidakTarget = 4 + Math.min(4, G.level);
+          G.sidakTimer = 12;
+          inspector.visible = true;
+          inspector.position.set(-10, 0.05, 3.0);
+          document.getElementById('sidak-sub').textContent = 'Tap cepat untuk lolosin inspeksi (0/' + G.sidakTarget + ')';
+          document.getElementById('sidak-banner').style.display = 'flex';
+          MBG.sfx.alert();
+        }
+      } else {
+        G.sidakTimer -= dt;
+        inspector.position.x += (-4.6 - inspector.position.x) * dt * 2.5;
+        inspector.rotation.y = Math.PI * 0.45;
+        inspector.userData.walk(tAcc * 6, 0.35);
+        sirenLight.intensity = Math.sin(tAcc * 14) > 0 ? 2.2 : 0.2;
+        if (G.sidakTimer <= 0) {
+          G.sidakActive = false; inspector.visible = false; sirenLight.intensity = 0;
+          document.getElementById('sidak-banner').style.display = 'none';
+          G.money = Math.max(0, G.money - 35000);
+          G.rep = Math.max(1.0, G.rep - 0.5);
+          MBG.sfx.error();
+          fx.shake(0.5);
+          fx.popup(new THREE.Vector3(-4, 3, 2), 'KENA DENDA -Rp 35k!', '#fb7185');
+          G.nextSidak = 30;
+        }
+      }
+    } else {
+      // Gentle idle animation on title screen
+      chef1.userData.walk(tAcc * 1.8, 0.08);
+      if (Math.random() < dt * 2.5) fx.steam(new THREE.Vector3(-4.0, 2.2, -4.3), 1);
+      // Kamera dibiarkan stabil saat idle agar area dapur tetap terbaca.
+    }
+
+    // Gentle sway on pots & steam
+    pots[0].position.y = 1.54 + (G.cooking ? Math.sin(tAcc * 28) * 0.015 : 0);
+
+    fx.update(dt);
+    orbit.update(fx.getShakeOffset(dt));
+
+    if (G.started) {
+      updateUI();
+      projectTag(tagCook, G.cooking ? G.cookProgress : (G.raw > 0 ? 1 : 0), G.cooking ? '🍳 ' + Math.round(G.cookProgress * 100) + '%' : '🍲 Bahan: ' + G.raw);
+      projectTag(tagPack, G.packing ? G.packProgress : (G.cooked > 0 ? 1 : 0), G.packing ? '📦 ' + Math.round(G.packProgress * 100) + '%' : '🍱 Siap: ' + G.cooked);
+      projectTag(tagServe, Math.min(1, G.packed / 5), '🛵 Porsi: ' + G.packed);
+    } else {
+      tagCook.el.style.opacity = '0'; tagPack.el.style.opacity = '0'; tagServe.el.style.opacity = '0';
+    }
+
+    renderer.render(scene, camera);
+  }
+  animate();
+})();
+</script>
+</body>
+</html>

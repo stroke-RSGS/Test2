@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Flow Lock 3D</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;user-select:none;}
+  html,body{width:100%;height:100%;overflow:hidden;background:#0b1120;font-family:system-ui,-apple-system,sans-serif;color:#fff;}
+  canvas{display:block;width:100%;height:100%;touch-action:none;}
+  .hud{position:fixed;top:0;left:0;right:0;z-index:20;padding:12px 14px;display:flex;justify-content:space-between;align-items:center;pointer-events:none;}
+  .grp{display:flex;gap:8px;align-items:center;pointer-events:auto;}
+  .pill{padding:7px 12px;border-radius:12px;background:rgba(15,23,42,0.72);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,0.16);color:#fff;text-decoration:none;font-weight:800;font-size:13px;cursor:pointer;}
+  .lv{font-size:18px;font-weight:900;color:#22d3ee;padding:5px 14px;background:rgba(15,23,42,0.75);border-radius:12px;border:1px solid rgba(34,211,238,0.35);}
+  #win-badge{position:fixed;bottom:28px;left:50%;transform:translateX(-50%) scale(0);z-index:30;padding:12px 26px;border-radius:99px;background:linear-gradient(90deg,#0891b2,#22c55e);font-weight:900;font-size:18px;box-shadow:0 0 32px rgba(34,197,94,0.65);transition:transform .25s cubic-bezier(.18,1.5,.5,1);}
+  #win-badge.show{transform:translateX(-50%) scale(1);}
+</style>
+</head>
+<body>
+<div class="hud">
+  <div class="grp">
+    <a class="pill" href="../index.html">←</a>
+    <div class="lv">LV.<span id="ui-lv">1</span></div>
+    <div class="pill" style="color:#fde047;">★ <span id="ui-score">0</span></div>
+  </div>
+  <div class="grp">
+    <button class="pill" id="btn-reset">↻</button>
+    <button class="pill" id="btn-sound">🔊</button>
+  </div>
+</div>
+<div id="win-badge">🔓 LOCKED → NEXT</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>if(!window.THREE){document.write('<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/three.min.js"><\/script>');}</script>
+<script src="../shared/mbg-sdk.js"></script>
+<script src="../shared/three-fx.js"></script>
+<script>
+(function(){
+  if (!MBGFX.checkThree()) return;
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  document.body.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.2, 200);
+  MBGFX.createSkyDome(scene, { top: 0x090d1a, mid: 0x13203d, horizon: 0x1e293b, ground: 0x020617, sunColor: 0x38bdf8, cloudiness: 0 });
+  scene.environment = MBGFX.createEnvMap(renderer, { top: 0x38bdf8, horizon: 0x94a3b8, ground: 0x0f172a });
+  MBGFX.setupLighting(scene, 'studio');
+  const fx = MBGFX.createFXManager(scene, camera);
+
+  // Studio pedestal floor
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35, metalness: 0.5 }));
+  floor.rotation.x = -Math.PI / 2; floor.position.y = -0.8; floor.receiveShadow = true; scene.add(floor);
+
+  const boardGroup = new THREE.Group();
+  scene.add(boardGroup);
+
+  const metalOff = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.85, roughness: 0.25 });
+  const pipeOnMat = new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x06b6d4, emissiveIntensity: 0.95, roughness: 0.15, metalness: 0.3 });
+  const tileBaseMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.5 });
+
+  // Directions: 0=N(-z), 1=E(+x), 2=S(+z), 3=W(-x)
+  const DIRS = [[0,-1],[1,0],[0,1],[-1,0]];
+  let level = 1, score = 0, gridN = 4, cells = [], solved = false, lockAnim = 0;
+
+  function makeBoard(N) {
+    while (boardGroup.children.length) boardGroup.remove(boardGroup.children[0]);
+    gridN = N; cells = []; solved = false;
+    document.getElementById('win-badge').classList.remove('show');
+    const step = 1.65;
+    const off = (N - 1) * step * 0.5;
+    // Pedestal frame
+    const frame = new THREE.Mesh(MBGFX.geo.roundedBox(N * step + 1.1, 0.72, N * step + 1.1, 0.2, 2), new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.7, roughness: 0.25 }));
+    frame.position.y = -0.36; frame.castShadow = true; frame.receiveShadow = true;
+    boardGroup.add(frame);
+
+    // Build guaranteed solvable random walk path from (0,0) to (N-1,N-1)
+    const grid = [];
+    for (let z = 0; z < N; z++) { grid[z] = []; for (let x = 0; x < N; x++) grid[z][x] = [false,false,false,false]; }
+    const visited = {};
+    const path = [{x:0, z:0}]; visited['0,0'] = true;
+    let cx = 0, cz = 0, guard = 0;
+    while ((cx !== N - 1 || cz !== N - 1) && guard++ < 200) {
+      const cands = [];
+      for (let d = 0; d < 4; d++) {
+        const nx = cx + DIRS[d][0], nz = cz + DIRS[d][1];
+        if (nx >= 0 && nx < N && nz >= 0 && nz < N && !visited[nx+','+nz]) {
+          // Bias toward bottom-right
+          const w = (d === 1 || d === 2) ? 3 : 1;
+          for (let k = 0; k < w; k++) cands.push({nx, nz, d});
+        }
+      }
+      if (!cands.length) break;
+      const pick = cands[Math.floor(Math.random() * cands.length)];
+      grid[cz][cx][pick.d] = true;
+      grid[pick.nz][pick.nx][(pick.d + 2) % 4] = true;
+      cx = pick.nx; cz = pick.nz;
+      visited[cx+','+cz] = true;
+      path.push({x:cx, z:cz});
+    }
+    // Guarantee finish reached
+    while (cx < N - 1) { grid[cz][cx][1] = true; cx++; grid[cz][cx][3] = true; }
+    while (cz < N - 1) { grid[cz][cx][2] = true; cz++; grid[cz][cx][0] = true; }
+
+    // Fill decorative random non-path pipes (straight/elbow)
+    for (let z = 0; z < N; z++) {
+      for (let x = 0; x < N; x++) {
+        const cnt = grid[z][x].filter(Boolean).length;
+        if (cnt === 0) {
+          if (Math.random() < 0.5) { grid[z][x][0] = true; grid[z][x][2] = true; }
+          else { grid[z][x][0] = true; grid[z][x][1] = true; }
+        }
+      }
+    }
+
+    // Create 3D Tiles & Cylindrical Pipes
+    for (let z = 0; z < N; z++) {
+      for (let x = 0; x < N; x++) {
+        const isSrc = (x === 0 && z === 0);
+        const isEnd = (x === N - 1 && z === N - 1);
+        const grp = new THREE.Group();
+        grp.position.set(x * step - off, 0, z * step - off);
+        const tile = new THREE.Mesh(MBGFX.geo.roundedBox(1.48, 0.24, 1.48, 0.1, 1), tileBaseMat);
+        tile.position.y = 0.08; tile.receiveShadow = true; tile.castShadow = true;
+        grp.add(tile);
+
+        const pivot = new THREE.Group();
+        pivot.position.y = 0.36;
+        grp.add(pivot);
+
+        const pipeMeshes = [];
+        // Center hub
+        const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.26, 14), metalOff.clone());
+        hub.castShadow = true; pivot.add(hub); pipeMeshes.push(hub);
+
+        // Pipe arms for open directions
+        for (let d = 0; d < 4; d++) {
+          if (!grid[z][x][d]) continue;
+          const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.78, 12), metalOff.clone());
+          arm.rotation.x = Math.PI / 2;
+          const holder = new THREE.Group();
+          holder.rotation.y = -d * (Math.PI / 2);
+          arm.position.z = -0.39;
+          arm.castShadow = true;
+          holder.add(arm); pivot.add(holder); pipeMeshes.push(arm);
+        }
+
+        // Source / End glowing core orbs!
+        if (isSrc || isEnd) {
+          const orb = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 14), new THREE.MeshStandardMaterial({
+            color: isSrc ? 0x22d3ee : 0x4ade80, emissive: isSrc ? 0x06b6d4 : 0x16a34a, emissiveIntensity: 1.0, roughness: 0.1
+          }));
+          orb.position.y = 0.56; grp.add(orb);
+        }
+
+        // Random scramble rotation (except keep slightly fun)
+        const randRot = (isSrc || isEnd) ? 0 : Math.floor(Math.random() * 4);
+        pivot.rotation.y = -randRot * Math.PI / 2;
+        const cell = { x, z, isSrc, isEnd, baseCon: grid[z][x].slice(), rot: randRot, targetAngle: -randRot * Math.PI / 2, grp, pivot, tile, pipeMeshes, powered: false };
+        tile.userData.cell = cell;
+        boardGroup.add(grp);
+        cells.push(cell);
+      }
+    }
+    const dist = N * 2.15 + 3.8;
+    camera.position.set(0, dist * 0.92, dist * 0.62);
+    camera.lookAt(0, 0, 0.2);
+    evaluateFlow();
+  }
+
+  function getOpenDirs(cell) {
+    const out = [false,false,false,false];
+    for (let d = 0; d < 4; d++) if (cell.baseCon[d]) out[(d + cell.rot) % 4] = true;
+    return out;
+  }
+
+  function getCell(x, z) {
+    if (x < 0 || z < 0 || x >= gridN || z >= gridN) return null;
+    return cells[z * gridN + x];
+  }
+
+  function evaluateFlow() {
+    cells.forEach(c => c.powered = false);
+    const start = getCell(0, 0);
+    const q = [start]; start.powered = true;
+    while (q.length) {
+      const cur = q.shift();
+      const cd = getOpenDirs(cur);
+      for (let d = 0; d < 4; d++) {
+        if (!cd[d]) continue;
+        const nb = getCell(cur.x + DIRS[d][0], cur.z + DIRS[d][1]);
+        if (!nb || nb.powered) continue;
+        const nd = getOpenDirs(nb);
+        if (nd[(d + 2) % 4]) { nb.powered = true; q.push(nb); }
+      }
+    }
+    cells.forEach(c => {
+      const mat = c.powered ? pipeOnMat : metalOff;
+      c.pipeMeshes.forEach(m => m.material = mat);
+    });
+    const end = getCell(gridN - 1, gridN - 1);
+    if (end.powered && !solved) {
+      solved = true; lockAnim = 1.6; score += gridN * 50;
+      document.getElementById('ui-score').textContent = String(score);
+      MBG.submitScore('flow-lock', score);
+      MBG.addCoins(100);
+      MBG.sfx.win();
+      fx.burst(end.grp.position.clone().add(new THREE.Vector3(0, 0.8, 0)), 0x4ade80, 26, { speed: 6, life: 0.9 });
+      document.getElementById('win-badge').classList.add('show');
+    }
+  }
+
+  const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+  renderer.domElement.addEventListener('pointerdown', (e) => {
+    if (solved) return;
+    MBG.sfx.unlock();
+    ptr.x = (e.clientX / window.innerWidth) * 2 - 1;
+    ptr.y = -(e.clientY / window.innerHeight) * 2 + 1;
+    ray.setFromCamera(ptr, camera);
+    const hits = ray.intersectObjects(cells.map(c => c.tile));
+    if (hits.length) {
+      const c = hits[0].object.userData.cell;
+      if (c.isSrc || c.isEnd) return;
+      c.rot = (c.rot + 1) % 4;
+      c.targetAngle -= Math.PI / 2;
+      MBG.sfx.pop();
+      evaluateFlow();
+    }
+  });
+
+  document.getElementById('btn-reset').onclick = () => { MBG.sfx.click(); makeBoard(gridN); };
+  document.getElementById('btn-sound').onclick = function() { this.textContent = MBG.toggleSound() ? '🔊' : '🔇'; };
+  document.getElementById('btn-sound').textContent = MBG.isSoundOn() ? '🔊' : '🔇';
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  MBG.recordPlay('flow-lock');
+  makeBoard(4);
+
+  const clock = new THREE.Clock();
+  let tAcc = 0;
+  function animate() {
+    requestAnimationFrame(animate);
+    const dt = Math.min(0.05, clock.getDelta());
+    tAcc += dt;
+    cells.forEach(c => { c.pivot.rotation.y += (c.targetAngle - c.pivot.rotation.y) * Math.min(1, dt * 16); });
+    pipeOnMat.emissiveIntensity = 0.8 + Math.sin(tAcc * 6) * 0.25;
+    if (solved) {
+      lockAnim -= dt;
+      if (lockAnim <= 0) {
+        level += 1;
+        document.getElementById('ui-lv').textContent = String(level);
+        makeBoard(level <= 2 ? 4 : level <= 5 ? 5 : 6);
+      }
+    }
+    fx.update(dt);
+    renderer.render(scene, camera);
+  }
+  animate();
+})();
+</script>
+</body>
+</html>
